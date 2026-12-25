@@ -1,0 +1,45 @@
+# Demo setup. The password is only for this local database.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: hr
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP, because the first start runs a temporary server on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "demo", "-d", "hr"]
+      interval: 2s
+      retries: 15
+
+  source-api:
+    build: .
+    command: uvicorn source_api.main:app --host 0.0.0.0 --port 8000
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import httpx; httpx.get('http://127.0.0.1:8000/health').raise_for_status()
+      interval: 2s
+      retries: 15
+
+  pipeline:
+    build: .
+    profiles: [run]
+    environment:
+      DATABASE_URL: postgresql://demo:demo@db:5432/hr
+      SOURCE_API_URL: http://source-api:8000
+      SOURCE_CSV: data/branch_employees.csv
+    depends_on:
+      db:
+        condition: service_healthy
+      source-api:
+        condition: service_healthy
+
+volumes:
+  db-data:
